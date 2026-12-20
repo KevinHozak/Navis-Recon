@@ -1,5 +1,6 @@
 import { subscribeResourceChanges } from '../services/resourceChanges';
 import ReconciliationWorkspace from './ReconciliationWorkspace'
+import StatementCoverage from './StatementCoverage'
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { getStatementCatalog, openStatementFile, getVaultChecklist } from '../services/apiClient';
 import { findBestInstitutionMatch } from '../utils/institutionMatching';
@@ -284,6 +285,7 @@ export default function StatementLibraryWidget({ initialFilter = null, onNavigat
         </div>
       </div>
 
+      <StatementCoverage />
       {openError && (
         <div className="p-3 bg-red-950/40 border border-red-500/50 rounded-lg text-xs font-mono text-red-300 flex items-center justify-between">
           <span>⚠️ {openError}</span>

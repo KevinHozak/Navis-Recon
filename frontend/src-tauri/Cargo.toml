@@ -1,6 +1,6 @@
 [package]
 name = "navis-recon"
-version = "1.0.22"
+version = "1.0.27"
 description = "Navis-Recon desktop shell"
 authors = ["Kevin Hozak"]
 edition = "2021"
@@ -18,3 +18,7 @@ sha2 = "=0.10.9"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+[profile.dev]
+debug = 0
+incremental = false

@@ -8,12 +8,14 @@ import SubscriptionsWidget from './components/SubscriptionsWidget'
 import SyncWidget from './components/SyncWidget'
 import WealthDashboardWidget from './components/WealthDashboardWidget'
 import RecordsWidget from './components/RecordsWidget'
-import { ping, getPendingLedger, getRecurringObligations, getRecordsRadar, subscribeLedgerMutation, subscribeSyncResourceChanges, getStatementCatalog, getSyncAttention, listenForSyncEvents } from './services/apiClient'
+import { ping, getPendingLedger, getRecurringObligations, getRecordsRadar, subscribeLedgerMutation, subscribeSyncResourceChanges, getStatementCatalog, getSyncAttention, listenForSyncEvents, listPdfDrafts } from './services/apiClient'
 import { createAttentionController } from './services/attentionState'
 import { subscribeResourceChanges, invalidateResources } from './services/resourceChanges'
 import AttentionPanel from './components/AttentionPanel'
 import MonthlyCloseWidget from './components/MonthlyCloseWidget'
 import { createSyncResourceObserver } from './services/syncResourceObserver'
+import { createLatestRequestLoader } from './services/latestRequestLoader'
+import PdfDraftsWidget from './components/PdfDraftsWidget'
 import './index.css'
 
 function App() {
@@ -27,7 +29,27 @@ function App() {
   const [attention, setAttention] = useState({});
   const attentionRef = useRef(null);
   const contentRef = useRef(null);
+  const [pdfQueue, setPdfQueue] = useState(null);
+  const [pdfQueueError, setPdfQueueError] = useState('');
+  const refreshPdfQueue = useRef(null);
   useEffect(() => { contentRef.current?.focus(); }, [currentView]);
+  useEffect(() => {
+    const loader = createLatestRequestLoader({
+      load: listPdfDrafts,
+      update: (queue, error) => {
+        setPdfQueue(queue);
+        setPdfQueueError(error ? String(error.message || error) : '');
+      },
+    });
+    refreshPdfQueue.current = loader.refresh;
+    window.addEventListener('focus', loader.refresh);
+    void loader.refresh();
+    return () => {
+      window.removeEventListener('focus', loader.refresh);
+      refreshPdfQueue.current = null;
+      loader.dispose();
+    };
+  }, []);
   const [attentionFilter, setAttentionFilter] = useState({});
   const navigateAttention = (view, filters) => {
     setAttentionFilter(filters);
@@ -126,6 +148,9 @@ function App() {
             {navButton('overview', '📊', 'Overview')}
             {navButton('wealth', '🏦', 'The Vault')}
             {navButton('sync', '🔄', 'Sync & Import')}
+            {(pdfQueue?.enabled || pdfQueueError) && navButton(
+              'pdf_drafts', '📄', pdfQueue?.drafts.length ? `PDF drafts (${pdfQueue.drafts.length})` : 'PDF drafts',
+            )}
             {navButton('statements', '📂', 'Statements')}
             {navButton('checklist', '⚖️', 'Checklist')}
             
@@ -236,6 +261,10 @@ function App() {
             <div className="h-full">
               <SyncWidget initialFilter={attentionFilter} />
             </div>
+          )}
+
+          {currentView === 'pdf_drafts' && (
+            <PdfDraftsWidget queue={pdfQueue} queueError={pdfQueueError} onRefresh={() => refreshPdfQueue.current?.()} />
           )}
 
           {currentView === 'cat_bank_accounts' && <CategoryDetailWidget key={ledgerGeneration} categoryKey="bank_accounts" title="Bank Accounts" icon="🏦" />}

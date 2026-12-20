@@ -2,6 +2,28 @@
 
 ## External analyzer boundary
 
+### Moving a ledger without losing import history
+
+By default the import journal and operation IDs use the lowercased canonical
+ledger path hashed with SHA-256. A move changes both. For a verified relocation
+the private string setting `sync_history_binding` has the format
+`destination_namespace:original_namespace:operation_id,operation_id,...`.
+Use lowercase 64-character hex digests from the native canonical paths
+(including the Windows extended path prefix) and the original succeeded
+receipts. Keep these values out of source control.
+
+Before enabling a binding, back up the config, retire the old writer, verify
+the ledger, archive and original receipts, and include all verified original
+successes. The destination journal must be empty apart from its lock file.
+The native reader checks the destination path and each pinned operation
+against a unique ledger entry. It reuses the original journal and operation
+IDs for existing and future imports. No journal copy or ledger rewrite is
+needed. Existing backup, archive and receipt validation still applies.
+Missing evidence or conflicting histories require manual review. Keep the
+binding in place across restarts. Removing it restores path-derived IDs and
+can hide prior successes. This setting only covers managed imports, not
+approval history, reconciliation or monthly close.
+
 ### Current-batch duplicate review (1.0.22)
 
 After local analysis, native code compares distinct eligible, not-yet-imported receipts within the current run. Equal signed amounts in the configured currency and Income/Expenses root within seven calendar days are possible overlaps, including different merchants and funding accounts. Each receipt displays peer filenames, dates, amounts, merchant text overlap and the currently selected funding accounts. This bounded search permits at most 1,000 receipts and 100 peers per receipt; exceeding either limit fails closed. It does not establish that payments are identical or unique.
@@ -131,3 +153,17 @@ The list command reads at most 100 newest JSON receipts (512 KiB maximum each). 
 ### Retry cancellation (1.0.12)
 
 Retry uses the same run-bound cooperative cancellation as managed commit. A cancellation request is latched between items: the current item may finish, confirmed successes remain confirmed, and later items do not start archive or ledger effects. Skipped items retain their durable receipt rather than rewriting recovery evidence; their immediate response does not advertise retry safety until reconciliation rechecks the current source, archive, and ledger. Archive-only items remain uncertain when skipped. The retry run and redacted terminal receipt report cancelled, and confirmed successes still trigger resource refresh. The Sync view labels cancellation as such rather than claiming every cancellation abandoned a review.
+
+### Statement coverage and printed periods
+
+Coverage reads the inbox recursively and archive PDFs whose relative path contains the checklist year. Unrelated filenames can conceal statements. The local pypdf reader inspects the first page and, for Fargo and T-Mobile, the second page. It uses no remote service. Password-required documents remain scan issues.
+
+Private coverage evidence maps each parser family and optional account suffix or holder hash to a register series via the routes object. Keep this configuration out of Git. A new account requires a verified mapping. The register reports mismatched archive labels and uses the printed account and period end for placement. Saved hash or date conflicts require review.
+
+P means a printed range ending in that month, including utility service ranges. D means only a statement or closing date is known. A date alone cannot resolve a gap. Multiple copies count once per series and month. Filename leads can include receipts and transfers. Coverage never authorizes an import or edits the checklist.
+
+A reviewedRoute on a saved period accepts a filename exception only for the matching hash, series and dates. Replacements and conflicts require review.
+
+Coverage recalculates per series on refresh. Private cadence entries accept months (1, 2, 3 or 6), project (false limits checks to internal gaps) and disabled. Without a configured interval, two matching intervals and compatible multiples are required. Multiple closing dates in one month or conflicts suspend inference. Missing closes between statements are probable gaps. Later completed months are projections only after two matching intervals. Combined ranges longer than 40 days per cadence month suppress covered gaps and trailing projections. No projections before the first observation, across years or into the current month.
+
+The statement collection queue rebuilds on each coverage refresh. Probable gaps appear first. Expand projected months to check later activity. Choose a month for evidence or a portal to open the provider in your default browser. Portal URLs are saved entry points from the local checklist and finance shortcuts, maintained in frontend/src/utils/statementPortals.json. Only a built-in portal name can be launched. Save statements to the displayed inbox and refresh. The queue never signs in, downloads files, marks tasks complete or submits imports.

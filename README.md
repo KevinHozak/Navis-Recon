@@ -24,6 +24,7 @@ Unlike bloated third-party SaaS budgeting tools or complex gaming-themed lore po
 * **🏦 The Vault (Wealth Dashboard):** Parses the Beancount ledger into an Abstract Syntax Tree (AST) using `beancount.loader` to generate real-time net worth visualizations, balance curves, and category drill-downs via dynamic Recharts.
 * **📋 Sovereign Statement Checklist:** Audits monthly statements against a structured registry to guarantee zero unverified bank activity.
 * **🔄 Live Sync Pipeline:** Automated financial harvesting and statement sync engine with real-time Tauri event streaming progress to the UI.
+* **📄 Local PDF Drafts:** Review a proposed payment alongside PDF excerpts and explicitly approve it through managed import. [Set up the local draft queue](docs/local-pdf-drafts.md).
 * **📱 Progressive Web App (PWA):** Installable, responsive web application tuned for desktop command and mobile review with offline shell caching.
 
 ---

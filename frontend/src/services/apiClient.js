@@ -232,6 +232,7 @@ export function getStatementCatalog(customPath = null) {
     ipcArgs: { customPath: customPath || null },
   })
 }
+export function getStatementCoverage() { return desktopRequest('get_statement_coverage', {}) }
 
 export function openStatementFile(path) {
   if (isDesktopRuntime()) {
@@ -350,3 +351,22 @@ export function commitLedgerSync(...args) { return persistedAction(["sync"], () 
 export function retryLedgerSync(...args) { return persistedAction(["sync"], () => rawretryLedgerSync(...args)) }
 
 export function reconcileLedgerSync(...args) { return persistedAction(["sync"], () => rawreconcileLedgerSync(...args)) }
+
+export function openStatementPortal(name) { return desktopRequest('open_statement_portal', {name}) }
+
+export function listPdfDrafts() {
+  return isDesktopRuntime() ? desktopRequest('list_pdf_drafts', {}) : Promise.resolve({ enabled: false, drafts: [] })
+}
+
+export function getPdfDraftFunding() { return desktopRequest('pdf_draft_funding_accounts', {}) }
+export function revealPdfDraftSource(id) { return desktopRequest('reveal_pdf_draft_source', { id }) }
+export function previewPdfDraft(id, proposal) { return desktopRequest('preview_pdf_draft', { id, proposal }) }
+export function rejectPdfDraft(id) { return desktopRequest('reject_pdf_draft', { id }) }
+export async function approvePdfDraft(id, proposal, token, separatePayment) {
+  try {
+    return await desktopRequest('approve_pdf_draft', { id, proposal, token, separatePayment })
+  } finally {
+    invalidateLedgerViews()
+    invalidateResources(['statements', 'sync', 'close'])
+  }
+}

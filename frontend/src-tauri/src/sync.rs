@@ -678,7 +678,7 @@ pub fn reveal_sync_source(
     reveal_path(path)
 }
 
-fn reveal_path(path: std::path::PathBuf) -> Result<(), String> {
+pub(crate) fn reveal_path(path: std::path::PathBuf) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

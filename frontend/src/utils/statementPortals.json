@@ -1,0 +1,87 @@
+[
+  {
+    "name": "Capital One",
+    "url": "https://verified.capitalone.com/",
+    "prefix": "Capital One"
+  },
+  {
+    "name": "Chase",
+    "url": "https://www.chase.com/",
+    "prefix": "Chase"
+  },
+  {
+    "name": "Alerus Financial",
+    "url": "https://login.alerus.com/",
+    "prefix": "Alerus Financial"
+  },
+  {
+    "name": "Amazon Card",
+    "url": "https://amazon.syf.com/accounts/login/",
+    "prefix": "Amazon Card"
+  },
+  {
+    "name": "Cass County Electric",
+    "url": "https://kwh.smarthub.coop/",
+    "prefix": "Cass County Electric"
+  },
+  {
+    "name": "Cass Rural Water",
+    "url": "https://cassruralwater.com/",
+    "prefix": "Cass Rural Water"
+  },
+  {
+    "name": "CenturyLink",
+    "url": "https://dh.centurylink.com/home",
+    "prefix": "CenturyLink"
+  },
+  {
+    "name": "Citi",
+    "url": "https://www.citi.com/login",
+    "prefix": "Citi MC"
+  },
+  {
+    "name": "City of Fargo",
+    "url": "https://myfargo.epayub.com/",
+    "prefix": "City of Fargo"
+  },
+  {
+    "name": "Discover",
+    "url": "https://www.discover.com/login/",
+    "prefix": "Discover Card"
+  },
+  {
+    "name": "E-Trade",
+    "url": "https://us.etrade.com/home/",
+    "prefix": "E-Trade"
+  },
+  {
+    "name": "Fidelity Investments",
+    "url": "https://www.fidelity.com/",
+    "prefix": "Fidelity • investment"
+  },
+  {
+    "name": "Fidelity NetBenefits",
+    "url": "https://workplaceservices.fidelity.com/mybenefits/navstation/navigation?navTitle=Home&navContentCollection=nav2.section.home#/",
+    "prefix": "Fidelity • retirement"
+  },
+  {
+    "name": "Honda Financial",
+    "url": "https://my.americanhondafinance.com/s/dashboard",
+    "prefix": "Honda Financial"
+  },
+  {
+    "name": "Optum Bank",
+    "url": "https://account.optumbank.com/account?portal=optum",
+    "prefix": "Optum HSA"
+  },
+  {
+    "name": "T-Mobile",
+    "url": "https://www.t-mobile.com/account/dashboard",
+    "prefix": "T-Mobile"
+  },
+  {
+    "name": "Xcel Energy",
+    "url": "https://my.xcelenergy.com/s/",
+    "prefix": "Xcel Energy"
+  }
+]

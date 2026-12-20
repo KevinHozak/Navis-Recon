@@ -1,5 +1,6 @@
 mod checklist;
 mod config;
+mod coverage;
 mod document_store;
 mod household_analysis;
 mod ledger_parser;
@@ -8,6 +9,7 @@ mod managed_import;
 mod money;
 mod monthly_close;
 mod obligations;
+mod pdf_drafts;
 mod reconciliation;
 mod records;
 mod review_audit;
@@ -63,7 +65,15 @@ pub fn run() {
             records::get_records_radar,
             records::reveal_record_file,
             statements::get_statement_catalog,
+            coverage::open_statement_portal,
+            coverage::get_statement_coverage,
             statements::open_statement_file,
+            pdf_drafts::list_pdf_drafts,
+            pdf_drafts::pdf_draft_funding_accounts,
+            pdf_drafts::preview_pdf_draft,
+            pdf_drafts::approve_pdf_draft,
+            pdf_drafts::reject_pdf_draft,
+            pdf_drafts::reveal_pdf_draft_source,
             sync::start_ledger_sync,
             sync::get_sync_run,
             sync::get_sync_receipts,

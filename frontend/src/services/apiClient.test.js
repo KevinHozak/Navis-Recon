@@ -2,6 +2,45 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { approveLedgerTransaction, getLedgerApprovalHistory, undoLedgerApproval, subscribeLedgerMutation, getLedgerSourceState, getLedgerSummary, getPendingLedger, startLedgerSync, commitLedgerSync, cancelSyncRun, getSyncOutcomes, reconcileLedgerSync, retryLedgerSync, revealSyncSource, registerSyncEventListeners } from './apiClient.js'
 
+test('PDF draft preview and rejection have no ledger effects and approval refreshes dependent views', async () => {
+  const { listPdfDrafts, previewPdfDraft, rejectPdfDraft, approvePdfDraft } = await import('./apiClient.js')
+  const { subscribeResourceChanges } = await import('./resourceChanges.js')
+  const originalWindow = globalThis.window
+  const hadWindow = Object.hasOwn(globalThis, 'window')
+  const calls = []
+  const refreshed = []
+  const stopResources = subscribeResourceChanges(ids => refreshed.push(...ids))
+  let ledgerChanges = 0
+  const stopLedger = subscribeLedgerMutation(() => { ledgerChanges += 1 })
+  const proposal = { amount: '12.34' }
+  try {
+    globalThis.window = { __TAURI_INTERNALS__: { invoke: async (command, args) => {
+      calls.push({ command, args })
+      if (command === 'approve_pdf_draft') throw new Error('Response interrupted')
+      return {}
+    } } }
+    await listPdfDrafts()
+    await previewPdfDraft('first', proposal)
+    await rejectPdfDraft('second')
+    assert.deepEqual(refreshed, [])
+    assert.equal(ledgerChanges, 0)
+    await assert.rejects(approvePdfDraft('first', proposal, 'token', true), /Response interrupted/)
+    assert.deepEqual(calls, [
+      { command: 'list_pdf_drafts', args: {} },
+      { command: 'preview_pdf_draft', args: { id: 'first', proposal } },
+      { command: 'reject_pdf_draft', args: { id: 'second' } },
+      { command: 'approve_pdf_draft', args: { id: 'first', proposal, token: 'token', separatePayment: true } },
+    ])
+    assert.deepEqual(refreshed, ['reviews', 'renewals', 'statements', 'sync', 'close'])
+    assert.equal(ledgerChanges, 1)
+  } finally {
+    stopLedger()
+    stopResources()
+    if (hadWindow) globalThis.window = originalWindow
+    else delete globalThis.window
+  }
+})
+
 test('monthly close sends explicit scope and both evidence/document revisions through native-only IPC', async () => {
   const { getMonthlyClose, saveMonthlyClose } = await import('./apiClient.js');
   const originalWindow = globalThis.window;

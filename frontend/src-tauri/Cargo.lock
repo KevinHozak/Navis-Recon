@@ -1836,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "navis-recon"
-version = "1.0.22"
+version = "1.0.27"
 dependencies = [
  "serde",
  "serde_json",

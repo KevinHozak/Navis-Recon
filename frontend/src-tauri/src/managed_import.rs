@@ -79,8 +79,8 @@ pub struct ItemOutcome {
 #[derive(Clone)]
 pub(crate) struct ImportConfig {
     pub(crate) inbox: PathBuf,
-    archive: PathBuf,
-    ledger: PathBuf,
+    pub(crate) archive: PathBuf,
+    pub(crate) ledger: PathBuf,
     store: PathBuf,
     currency: String,
     counter: String,
@@ -132,6 +132,10 @@ pub(crate) struct PreparedPlan {
     already_imported: bool,
 }
 impl PreparedPlan {
+    pub(crate) fn ledger_revision(&self) -> &str {
+        &self.ledger_before_hash
+    }
+
     pub(crate) fn already_imported(&self) -> bool {
         self.already_imported
     }
@@ -207,15 +211,21 @@ pub(crate) fn runtime_config() -> Result<ImportConfig, String> {
     reject_reparse_ancestry(Path::new(config::get("ledger_path")))?;
     let ledger = fs::canonicalize(config::get("ledger_path"))
         .map_err(|_| "Managed ledger is unavailable".to_owned())?;
-    let store = private_dir(&ledger)?;
-    Ok(ImportConfig::injected(
+    let binding = config::get("sync_history_binding");
+    let namespace = history_namespace(&ledger, binding)?;
+    let store = private_dir(&namespace, binding.is_empty())?;
+    let cfg = ImportConfig::injected(
         inbox,
         archive,
         ledger,
         store,
         config::get("ledger_currency").to_owned(),
         config::get("sync_counter_account").to_owned(),
-    ))
+    );
+    if !binding.is_empty() {
+        verify_history(&cfg, binding)?;
+    }
+    Ok(cfg)
 }
 
 pub(crate) fn bound_or_load_config<F>(
@@ -236,7 +246,7 @@ pub(crate) fn prepare(
     cfg: &ImportConfig,
 ) -> Result<PreparedPlan, String> {
     let _io = managed_io()?;
-    prepare_inner(item, cfg, Some(&cfg.counter))
+    prepare_inner(item, cfg, Some(&cfg.counter), None)
 }
 
 pub(crate) fn prepare_review(
@@ -244,7 +254,17 @@ pub(crate) fn prepare_review(
     cfg: &ImportConfig,
 ) -> Result<PreparedPlan, String> {
     let _io = managed_io()?;
-    prepare_inner(item, cfg, None)
+    prepare_inner(item, cfg, None, None)
+}
+
+pub(crate) fn prepare_pdf_draft(
+    item: &serde_json::Value,
+    cfg: &ImportConfig,
+    source_hash: &str,
+    source_size: u64,
+) -> Result<PreparedPlan, String> {
+    let _io = managed_io()?;
+    prepare_inner(item, cfg, None, Some((source_hash, source_size)))
 }
 
 /// Read declared account names only after validating the complete ledger.
@@ -334,6 +354,7 @@ fn prepare_inner(
     item: &serde_json::Value,
     cfg: &ImportConfig,
     funding: Option<&str>,
+    expected_source: Option<(&str, u64)>,
 ) -> Result<PreparedPlan, String> {
     let filename = item["filename"]
         .as_str()
@@ -352,18 +373,29 @@ fn prepare_inner(
     if !valid_date(date) {
         return Err("Analysis date is invalid".into());
     }
-    let source =
-        fs::canonicalize(cfg.inbox.join(filename)).map_err(|_| "Approved source is unavailable")?;
+    let original_source = cfg.inbox.join(filename);
+    if expected_source.is_some() {
+        reject_reparse_ancestry(&original_source)?;
+    }
+    let source = fs::canonicalize(original_source).map_err(|_| "Approved source is unavailable")?;
     if !within(&source, &cfg.inbox) {
         return Err("Approved source escapes configured inbox".into());
     }
     let mut sf = exclusive(&source, false)?;
     let _source_range = RangeGuard::acquire(&sf)?;
     let mut bytes = Vec::new();
-    sf.read_to_end(&mut bytes)
+    let mut reader = (&mut sf).take(expected_source.map_or(u64::MAX, |(_, size)| size + 1));
+    reader
+        .read_to_end(&mut bytes)
         .map_err(|_| "Unable to read approved source")?;
+    drop(_source_range);
     drop(sf);
     let source_hash = hash(&bytes);
+    if expected_source.is_some_and(|(hash, size)| {
+        source_hash != hash || bytes.len() as u64 != size || !bytes.starts_with(b"%PDF-")
+    }) {
+        return Err("The source PDF changed. Prepare a new draft from the current file.".into());
+    }
     let operation_id = identity(&cfg.ledger, &source_hash);
     let year = &date[..4];
     let destination = cfg
@@ -449,7 +481,7 @@ struct FaultPlan {
     before_outcome: bool,
 }
 
-fn hash(b: &[u8]) -> String {
+pub(crate) fn hash(b: &[u8]) -> String {
     Sha256::digest(b)
         .iter()
         .map(|v| format!("{v:02x}"))
@@ -544,13 +576,72 @@ fn canonical_root(p: &str) -> Result<PathBuf, String> {
 fn within(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
 }
-fn namespace(ledger: &Path) -> String {
+fn path_namespace(ledger: &Path) -> String {
     hash(ledger.to_string_lossy().to_lowercase().as_bytes())
 }
-fn private_dir(ledger: &Path) -> Result<PathBuf, String> {
+
+// Explicit destination:original:operation[,operation...]. Never search other journals.
+fn history_namespace(ledger: &Path, binding: &str) -> Result<String, String> {
+    let current = path_namespace(ledger);
+    if binding.is_empty() {
+        return Ok(current);
+    }
+    let parts: Vec<_> = binding.split(':').collect();
+    let digest = |s: &str| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    if parts.len() != 3
+        || parts[0] != current
+        || !digest(parts[1])
+        || parts[1] == current
+        || !parts[2].split(',').all(digest)
+    {
+        return Err("Import history binding does not match the configured ledger".into());
+    }
+    Ok(parts[1].to_owned())
+}
+
+fn verify_history(cfg: &ImportConfig, binding: &str) -> Result<(), String> {
+    let fail = "Moved ledger history is missing or inconsistent. Review before importing.";
+    let original = history_namespace(&cfg.ledger, binding)?;
+    let parent = cfg.store.parent().ok_or(fail)?;
+    let alternate = parent.join(path_namespace(&cfg.ledger));
+    reject_reparse_ancestry(&alternate)?;
+    if alternate.try_exists().map_err(|_| fail)? {
+        for file in fs::read_dir(alternate).map_err(|_| fail)? {
+            if file.map_err(|_| fail)?.file_name() != "journal.lock" {
+                return Err(
+                    "Both ledger paths have import history. Manual reconciliation required.".into(),
+                );
+            }
+        }
+    }
+    let ledger = fs::read(&cfg.ledger).map_err(|_| fail)?;
+    for op in binding.split(':').nth(2).ok_or(fail)?.split(',') {
+        let file = cfg.store.join(format!("{op}.json"));
+        reject_reparse_ancestry(&file)?;
+        let r: Receipt =
+            serde_json::from_slice(&fs::read(file).map_err(|_| fail)?).map_err(|_| fail)?;
+        if r.state != "succeeded"
+            || r.identity != op
+            || r.operation != op
+            || op != operation_for(&original, &r.source_hash)
+            || r.entry_hash != hash(r.entry.as_bytes())
+            || !r.entry.contains(&format!("navis_recon_import \"{op}\""))
+            || !exact_entry_present(&ledger, r.entry.as_bytes())
+        {
+            return Err(fail.into());
+        }
+    }
+    Ok(())
+}
+
+fn private_dir(namespace: &str, create: bool) -> Result<PathBuf, String> {
     #[cfg(not(windows))]
     {
-        let _ = ledger;
+        let _ = (namespace, create);
         return Err("Managed imports require Windows exclusive file locks".into());
     }
     #[cfg(windows)]
@@ -565,7 +656,8 @@ fn private_dir(ledger: &Path) -> Result<PathBuf, String> {
         let dir = root
             .join("Navis-Recon")
             .join("sync-imports")
-            .join(namespace(ledger));
+            .join(namespace);
+        reject_reparse_ancestry(&dir)?;
         let mut probe = dir.as_path();
         while !probe.exists() {
             probe = probe
@@ -576,7 +668,9 @@ fn private_dir(ledger: &Path) -> Result<PathBuf, String> {
         if actual.ancestors().any(|p| p.join(".git").exists()) {
             return Err("Private sync journal must be outside Git checkouts".into());
         }
-        fs::create_dir_all(&dir).map_err(|_| "Private sync journal unavailable")?;
+        if create {
+            fs::create_dir_all(&dir).map_err(|_| "Private sync journal unavailable")?;
+        }
         let dir = fs::canonicalize(dir).map_err(|_| "Private sync journal unavailable")?;
         if dir.ancestors().any(|p| p.join(".git").exists()) {
             return Err("Private sync journal must be outside Git checkouts".into());
@@ -596,7 +690,7 @@ fn exclusive(path: &Path, write: bool) -> Result<fs::File, String> {
 }
 
 #[cfg(windows)]
-fn journal_lock(dir: &Path) -> Result<fs::File, String> {
+pub(crate) fn journal_lock(dir: &Path) -> Result<fs::File, String> {
     use std::os::windows::fs::OpenOptionsExt;
     OpenOptions::new()
         .read(true)
@@ -607,7 +701,7 @@ fn journal_lock(dir: &Path) -> Result<fs::File, String> {
         .map_err(|_| "Managed sync journal is busy".to_owned())
 }
 #[cfg(not(windows))]
-fn journal_lock(_: &Path) -> Result<fs::File, String> {
+pub(crate) fn journal_lock(_: &Path) -> Result<fs::File, String> {
     Err("Managed imports require Windows exclusive file locks".into())
 }
 
@@ -767,7 +861,13 @@ fn build_entry(
     Ok(text)
 }
 fn identity(ledger: &Path, source_hash: &str) -> String {
-    hash(format!("{}\0{}", namespace(ledger), source_hash).as_bytes())
+    let binding = config::get("sync_history_binding");
+    // Injected configurations (including disposable fixtures) can use other ledgers.
+    let ns = history_namespace(ledger, binding).unwrap_or_else(|_| path_namespace(ledger));
+    operation_for(&ns, source_hash)
+}
+fn operation_for(namespace: &str, source_hash: &str) -> String {
+    hash(format!("{namespace}\0{source_hash}").as_bytes())
 }
 
 fn receipt_valid(r: &Receipt, filename: &str, cfg: &ImportConfig) -> bool {
@@ -1491,7 +1591,7 @@ fn retry_with_config_cancellable(
                     let range = RangeGuard::acquire(&file)?;
                     file.read_to_end(&mut source_bytes)
                         .map_err(|_| "Reviewed source is unavailable")?;
-                    Some((file, range))
+                    Some((range, file))
                 } else {
                     None
                 };
@@ -2287,6 +2387,7 @@ fn commit_with_config_cancellable(
             persist(&store, &r).map_err(|_| "Final outcome publication is uncertain")?;
             // Retain the reviewed source. Removing by path after releasing an
             // exclusive handle can delete a replacement installed by another process.
+            drop(_source_range);
             drop(sf);
             Ok(())
         })();
@@ -2631,6 +2732,41 @@ mod tests {
         );
         let item = serde_json::json!({"_managed_item_id":"stable-item","date":"2026-10-23","filename":"source.pdf","new_name":"Bank 2026-10-23.pdf","rule":"Groceries","category":"Expenses:Food","amount":"12.34","was_encrypted":false,"is_cleared":true});
         (dir, config, item)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn moved_ledger_requires_bound_history_and_unique_evidence() {
+        let (dir, mut cfg, item) = fixture();
+        let outcome = commit_with_config(vec![item], "move", cfg.clone(), FaultPlan::default());
+        assert_eq!(outcome[0].state, "succeeded");
+        let old = path_namespace(&cfg.ledger);
+        let op = &identity(&cfg.ledger, &hash(b"synthetic statement bytes"));
+        let moved = dir.join("moved.bean");
+        fs::copy(&cfg.ledger, &moved).unwrap();
+        cfg.ledger = moved;
+        let new = path_namespace(&cfg.ledger);
+        let binding = format!("{new}:{old}:{op}");
+        verify_history(&cfg, &binding).unwrap();
+        assert_eq!(
+            operation_for(
+                &history_namespace(&cfg.ledger, &binding).unwrap(),
+                &hash(b"synthetic statement bytes")
+            ),
+            *op
+        );
+        assert!(history_namespace(&dir.join("other.bean"), &binding).is_err());
+        assert!(history_namespace(&cfg.ledger, &format!("{new}:..:{op}")).is_err());
+        let bytes = fs::read(&cfg.ledger).unwrap();
+        fs::write(&cfg.ledger, [bytes.as_slice(), bytes.as_slice()].concat()).unwrap();
+        assert!(verify_history(&cfg, &binding).is_err());
+        fs::write(&cfg.ledger, b"; unrelated\n").unwrap();
+        assert!(verify_history(&cfg, &binding).is_err());
+        fs::write(&cfg.ledger, bytes).unwrap();
+        let other = dir.join(new);
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("other.json"), b"{}").unwrap();
+        assert!(verify_history(&cfg, &binding).is_err());
     }
 
     #[cfg(windows)]
